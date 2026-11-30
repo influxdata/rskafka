@@ -47,7 +47,7 @@ j4rs = "0.25.0"
 proptest = "1"
 proptest-derive = "0.9"
 rustls-pki-types = "1.11"
-rdkafka = { version = "0.39", default-features = false, features = ["libz", "tokio", "zstd"] }
+rdkafka = { version = "0.40", default-features = false, features = ["libz", "tokio", "zstd"] }
 tokio = { version = "1.14", features = ["macros", "rt-multi-thread", "test-util"] }
 tracing-log = "0.2"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
