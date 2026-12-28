@@ -244,7 +244,10 @@ async fn test_tls() {
     let mut reader = std::io::BufReader::new(file);
     let private_key = PrivateKeyDer::from_pem_reader(&mut reader).unwrap();
 
+    // rustls deprecates its ring provider (no post-quantum key exchange); the
+    // `transport-tls-ring` feature still uses it.
     #[cfg(feature = "transport-tls-ring")]
+    #[allow(deprecated)]
     let provider = rustls::crypto::ring::default_provider();
 
     #[cfg(all(
