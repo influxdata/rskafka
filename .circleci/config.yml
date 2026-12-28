@@ -316,7 +316,7 @@ jobs:
       - cache_restore
       - run:
           name: Install cargo-fuzz
-          command: cargo install cargo-fuzz
+          command: cargo install cargo-fuzz --locked
       - run:
           name: Install nightly toolchain
           command: rustup toolchain install nightly-x86_64-unknown-linux-gnu
@@ -348,7 +348,7 @@ jobs:
             - fuzz-state
       - run:
           name: Install cargo-fuzz
-          command: cargo install cargo-fuzz
+          command: cargo install cargo-fuzz --locked
       - run:
           name: Install nightly toolchain
           command: rustup toolchain install nightly-x86_64-unknown-linux-gnu
