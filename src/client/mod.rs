@@ -6,7 +6,7 @@ use crate::{
     backoff::BackoffConfig,
     build_info::DEFAULT_CLIENT_ID,
     client::partition::PartitionClient,
-    connection::{BrokerConnector, MetadataLookupMode, TlsConfig},
+    connection::{BrokerConnector, MetadataLookupMode, Socks5Proxy, TlsConfig},
     protocol::primitives::Boolean,
     topic::Topic,
 };
@@ -45,6 +45,7 @@ pub struct ClientBuilder {
     client_id: Option<Arc<str>>,
     max_message_size: usize,
     socks5_proxy: Option<String>,
+    socks5_auth: Option<(String, String)>,
     tls_config: TlsConfig,
     sasl_config: Option<SaslConfig>,
     backoff_config: Arc<BackoffConfig>,
@@ -61,6 +62,7 @@ impl ClientBuilder {
             client_id: None,
             max_message_size: 100 * 1024 * 1024, // 100MB
             socks5_proxy: None,
+            socks5_auth: None,
             tls_config: TlsConfig::default(),
             sasl_config: None,
             backoff_config: Default::default(),
@@ -96,6 +98,14 @@ impl ClientBuilder {
     #[cfg(feature = "transport-socks5")]
     pub fn socks5_proxy(mut self, proxy: String) -> Self {
         self.socks5_proxy = Some(proxy);
+        self
+    }
+
+    /// Authenticate to the SOCKS5 proxy with a username and a password (RFC
+    /// 1929), for a proxy that requires them.
+    #[cfg(feature = "transport-socks5")]
+    pub fn socks5_proxy_auth(mut self, username: String, password: String) -> Self {
+        self.socks5_auth = Some((username, password));
         self
     }
 
@@ -149,7 +159,10 @@ impl ClientBuilder {
             self.client_id
                 .unwrap_or_else(|| Arc::from(DEFAULT_CLIENT_ID)),
             self.tls_config,
-            self.socks5_proxy,
+            self.socks5_proxy.map(|addr| Socks5Proxy {
+                addr,
+                auth: self.socks5_auth,
+            }),
             self.sasl_config,
             self.max_message_size,
             Arc::clone(&self.backoff_config),

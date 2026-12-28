@@ -22,6 +22,7 @@ use crate::{
 };
 
 pub use self::transport::Error as TransportError;
+pub(crate) use self::transport::Socks5Proxy;
 pub use self::transport::TlsConfig;
 pub use self::transport::{Credentials, OauthBearerCredentials, OauthCallback, SaslConfig};
 
@@ -85,7 +86,7 @@ trait ConnectionHandler {
         &self,
         client_id: Arc<str>,
         tls_config: TlsConfig,
-        socks5_proxy: Option<String>,
+        socks5_proxy: Option<Socks5Proxy>,
         sasl_config: Option<SaslConfig>,
         max_message_size: usize,
         connection_timeout: Option<Duration>,
@@ -150,7 +151,7 @@ impl ConnectionHandler for BrokerRepresentation {
         &self,
         client_id: Arc<str>,
         tls_config: TlsConfig,
-        socks5_proxy: Option<String>,
+        socks5_proxy: Option<Socks5Proxy>,
         sasl_config: Option<SaslConfig>,
         max_message_size: usize,
         connection_timeout: Option<Duration>,
@@ -223,7 +224,7 @@ pub struct BrokerConnector {
     tls_config: TlsConfig,
 
     /// SOCKS5 proxy.
-    socks5_proxy: Option<String>,
+    socks5_proxy: Option<Socks5Proxy>,
 
     /// SASL Configuration
     sasl_config: Option<SaslConfig>,
@@ -250,7 +251,7 @@ impl BrokerConnector {
         bootstrap_brokers: Vec<String>,
         client_id: Arc<str>,
         tls_config: TlsConfig,
-        socks5_proxy: Option<String>,
+        socks5_proxy: Option<Socks5Proxy>,
         sasl_config: Option<SaslConfig>,
         max_message_size: usize,
         backoff_config: Arc<BackoffConfig>,
@@ -528,7 +529,7 @@ async fn connect_to_a_broker_with_retry<B>(
     client_id: Arc<str>,
     backoff_config: &BackoffConfig,
     tls_config: TlsConfig,
-    socks5_proxy: Option<String>,
+    socks5_proxy: Option<Socks5Proxy>,
     sasl_config: Option<SaslConfig>,
     max_message_size: usize,
     connect_timeout: Option<Duration>,
@@ -864,7 +865,7 @@ mod tests {
             &self,
             _client_id: Arc<str>,
             _tls_config: TlsConfig,
-            _socks5_proxy: Option<String>,
+            _socks5_proxy: Option<Socks5Proxy>,
             _sasl_config: Option<SaslConfig>,
             _max_message_size: usize,
             _connect_timeout: Option<Duration>,

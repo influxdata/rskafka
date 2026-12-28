@@ -114,11 +114,20 @@ impl AsyncWrite for Transport {
     }
 }
 
+/// A SOCKS5 proxy, with the username and password it requires (RFC 1929), if
+/// any.
+#[derive(Clone)]
+#[cfg_attr(not(feature = "transport-socks5"), allow(dead_code))]
+pub(crate) struct Socks5Proxy {
+    pub(crate) addr: String,
+    pub(crate) auth: Option<(String, String)>,
+}
+
 impl Transport {
     pub async fn connect(
         broker: &str,
         tls_config: TlsConfig,
-        socks5_proxy: Option<String>,
+        socks5_proxy: Option<Socks5Proxy>,
         timeout: Option<Duration>,
         tcp_nodelay: bool,
     ) -> Result<Self> {
@@ -130,14 +139,14 @@ impl Transport {
     #[cfg(feature = "transport-socks5")]
     async fn connect_tcp(
         broker: &str,
-        socks5_proxy: Option<String>,
+        socks5_proxy: Option<Socks5Proxy>,
         timeout: Option<Duration>,
     ) -> Result<TcpStream> {
-        use async_socks5::connect;
+        use async_socks5::{Auth, connect};
 
         match socks5_proxy {
             Some(proxy) => {
-                let mut stream = Self::connect_timeout(&proxy, timeout).await?;
+                let mut stream = Self::connect_timeout(&proxy.addr, timeout).await?;
 
                 let mut broker_iter = broker.split(':');
                 let broker_host = broker_iter
@@ -148,7 +157,10 @@ impl Transport {
                     .ok_or_else(|| Error::InvalidHostPort(broker.to_owned()))?
                     .parse()?;
 
-                connect(&mut stream, (broker_host, broker_port), None).await?;
+                let auth = proxy
+                    .auth
+                    .map(|(username, password)| Auth::new(username, password));
+                connect(&mut stream, (broker_host, broker_port), auth).await?;
 
                 Ok(stream)
             }
@@ -168,7 +180,7 @@ impl Transport {
     #[cfg(not(feature = "transport-socks5"))]
     async fn connect_tcp(
         broker: &str,
-        _socks5_proxy: Option<String>,
+        _socks5_proxy: Option<Socks5Proxy>,
         timeout: Option<Duration>,
     ) -> Result<TcpStream> {
         Self::connect_timeout(broker, timeout).await
@@ -226,6 +238,92 @@ mod tests {
                 panic!("plain connection expected");
             };
             assert_eq!(inner.nodelay().unwrap(), tcp_nodelay);
+        }
+    }
+
+    /// A SOCKS5 proxy for one connection that requires the username/password
+    /// method (RFC 1929) with `username` and `password`. It answers a
+    /// `CONNECT` with success and forwards nothing; the task returns whether
+    /// it accepted the client.
+    #[cfg(feature = "transport-socks5")]
+    async fn socks5_proxy(
+        username: &'static str,
+        password: &'static str,
+    ) -> (String, tokio::task::JoinHandle<bool>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap().to_string();
+        let proxy = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut greeting = [0u8; 2];
+            stream.read_exact(&mut greeting).await.unwrap();
+            let mut methods = vec![0u8; usize::from(greeting[1])];
+            stream.read_exact(&mut methods).await.unwrap();
+            if !methods.contains(&2) {
+                stream.write_all(&[5, 0xff]).await.ok();
+                return false;
+            }
+            stream.write_all(&[5, 2]).await.unwrap();
+
+            let mut header = [0u8; 2];
+            stream.read_exact(&mut header).await.unwrap();
+            let mut user = vec![0u8; usize::from(header[1])];
+            stream.read_exact(&mut user).await.unwrap();
+            let mut length = [0u8; 1];
+            stream.read_exact(&mut length).await.unwrap();
+            let mut pass = vec![0u8; usize::from(length[0])];
+            stream.read_exact(&mut pass).await.unwrap();
+            let accepted = user == username.as_bytes() && pass == password.as_bytes();
+            stream.write_all(&[1, u8::from(!accepted)]).await.ok();
+            if !accepted {
+                return false;
+            }
+
+            // Version, command, reserved, address type, then the address.
+            let mut request = [0u8; 4];
+            stream.read_exact(&mut request).await.unwrap();
+            let address_len = match request[3] {
+                1 => 4,
+                4 => 16,
+                _ => usize::from(stream.read_u8().await.unwrap()),
+            };
+            let mut rest = vec![0u8; address_len + 2];
+            stream.read_exact(&mut rest).await.unwrap();
+            stream
+                .write_all(&[5, 0, 0, 1, 0, 0, 0, 0, 0, 0])
+                .await
+                .unwrap();
+            true
+        });
+        (address, proxy)
+    }
+
+    #[cfg(feature = "transport-socks5")]
+    #[tokio::test]
+    async fn test_socks5_proxy_auth() {
+        let credentials =
+            |username: &str, password: &str| Some((username.to_owned(), password.to_owned()));
+        for (auth, connects) in [
+            (credentials("user", "secret"), true),
+            (credentials("user", "wrong"), false),
+            (None, false),
+        ] {
+            let (addr, proxy) = socks5_proxy("user", "secret").await;
+            let socks5_proxy = Socks5Proxy {
+                addr,
+                auth: auth.clone(),
+            };
+            let transport = Transport::connect(
+                "broker:9092",
+                Default::default(),
+                Some(socks5_proxy),
+                None,
+                false,
+            )
+            .await;
+            assert_eq!(transport.is_ok(), connects, "{auth:?}");
+            assert_eq!(proxy.await.unwrap(), connects, "{auth:?}");
         }
     }
 }
